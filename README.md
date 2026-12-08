@@ -27,6 +27,7 @@ Locally, this repo maintains a consolidated, client-friendly layout:
 - `proto/banyandb/v1/banyandb-trace.proto`
 
 These files are produced by `scripts/sync_proto.py`, which also rewrites imports to match the merged layout.
+The cluster file contains only `VersionInfo`, which is required by the database definitions.
 
 ## Prerequisites
 

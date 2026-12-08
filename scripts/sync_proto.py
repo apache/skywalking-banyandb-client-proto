@@ -44,7 +44,7 @@ class Colors:
 
 # Configuration: Module mapping
 MODULES = {
-    'cluster': {'files': ['rpc.proto']},
+    'cluster': {'files': ['rpc.proto'], 'messages': ['VersionInfo']},
     'common': {'files': 'all'},
     'database': {'files': ['database.proto', 'schema.proto', 'rpc.proto']},
     'measure': {'files': 'all'},
@@ -165,6 +165,28 @@ def fetch_proto_file(branch: str, module: str, filename: str) -> str:
             return response.read().decode('utf-8')
     except URLError as e:
         raise Exception(f"Failed to fetch {url}: {e}")
+
+
+def select_messages(content: str, names: List[str]) -> str:
+    """Keep only named top-level messages from a proto and its header."""
+    first = re.search(r'^message\s+\w+\s*\{', content, re.MULTILINE)
+    if not first:
+        raise ValueError('No messages found in proto')
+    header = re.sub(r'^import\s+"[^"]+";\s*\n', '', content[:first.start()], flags=re.MULTILINE)
+    selected = []
+    for name in names:
+        match = re.search(r'^message\s+' + re.escape(name) + r'\s*\{', content, re.MULTILINE)
+        if not match:
+            raise ValueError(f'Message {name} not found in proto')
+        depth = 1
+        end = match.end()
+        while end < len(content) and depth:
+            depth += (content[end] == '{') - (content[end] == '}')
+            end += 1
+        if depth:
+            raise ValueError(f'Message {name} is incomplete')
+        selected.append(content[match.start():end])
+    return header + '\n\n'.join(selected) + '\n'
 
 
 def parse_proto_file(content: str) -> Dict[str, any]:
@@ -641,6 +663,8 @@ def sync_module(branch: str, module: str, config: Dict, dry_run: bool = False) -
         try:
             print(f"  Fetching {filename}...", end=' ')
             content = fetch_proto_file(branch, module, filename)
+            if 'messages' in config:
+                content = select_messages(content, config['messages'])
             fetched_contents.append(content)
             print(f"{Colors.GREEN}✓{Colors.RESET}")
         except Exception as e:
