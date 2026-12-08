@@ -18,6 +18,7 @@ Protos are synced from the Apache SkyWalking BanyanDB repository:
 Locally, this repo maintains a consolidated, client-friendly layout:
 
 - `proto/banyandb/v1/banyandb-common.proto`
+- `proto/banyandb/v1/banyandb-cluster.proto`
 - `proto/banyandb/v1/banyandb-database.proto`
 - `proto/banyandb/v1/banyandb-measure.proto`
 - `proto/banyandb/v1/banyandb-model.proto`
@@ -73,7 +74,7 @@ python3 scripts/sync_proto.py --branch main --force
 python3 scripts/sync_proto.py --branch main --module common --module measure --force
 ```
 
-Valid modules are: `common`, `database`, `measure`, `model`, `property`, `stream`, `trace`.
+Valid modules are: `cluster`, `common`, `database`, `measure`, `bydbql`, `model`, `property`, `stream`, `trace`.
 
 ### Sync via GitHub Actions (opens a PR)
 

@@ -81,16 +81,30 @@ message InternalQueryResponse {
   repeated InternalDataPoint data_points = 1;
   // trace contains the trace information of the query when trace is enabled
   common.v1.Trace trace = 2;
-  // raw_frame_body contains the vectorized raw frame body when raw wire mode is enabled
+  // raw_frame_body contains the vectorized raw frame body
   bytes raw_frame_body = 3;
 }
 
 // QueryRequest is the request contract for query.
 message QueryRequest {
   // groups indicate where the data points are stored.
-  repeated string groups = 1 [(validate.rules).repeated.min_items = 1];
+  repeated string groups = 1 [(validate.rules).repeated = {
+    min_items: 1
+    max_items: 64
+    items: {
+      string: {
+        min_len: 1
+        max_len: 255
+        pattern: "^[a-zA-Z0-9_]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$"
+      }
+    }
+  }];
   // name is the identity of a measure.
-  string name = 2 [(validate.rules).string.min_len = 1];
+  string name = 2 [(validate.rules).string = {
+    min_len: 1
+    max_len: 255
+    pattern: "^[a-zA-Z0-9_]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$"
+  }];
   // time_range is a range query with begin/end time of entities in the timeunit of milliseconds.
   model.v1.TimeRange time_range = 3 [(validate.rules).message.required = true];
   // tag_families are indexed.
@@ -107,6 +121,19 @@ message QueryRequest {
     model.v1.TagProjection tag_projection = 1;
     // field_name must be one of fields indicated by field_projection
     string field_name = 2;
+    message TimeBucket {
+      // width is a duration string using the same units as Measure.interval
+      // ("ns", "us", "ms", "s", "m", "h", "d"). Empty means "use the measure's
+      // interval"; if the measure has no interval either, the request is
+      // rejected.
+      string width = 1;
+    }
+    // time_bucket adds the data point's timestamp, floored to a bucket boundary,
+    // as the leading group key, and re-emits it as the result row's timestamp.
+    // Buckets are anchored at the Unix epoch: bucket_start = ts - ts % width,
+    // matching DATE_BIN with a Unix-epoch origin. Unset means no time bucketing
+    // — the whole time_range collapses to one row per tag group, as today.
+    TimeBucket time_bucket = 3;
   }
   // group_by groups data points based on their field value for a specific tag and use field_name as the projection name
   GroupBy group_by = 7;
@@ -114,8 +141,15 @@ message QueryRequest {
     model.v1.AggregationFunction function = 1;
     // field_name must be one of files indicated by the field_projection
     string field_name = 2;
+    // tag_name aggregates over a tag instead of a field. Exactly one of
+    // field_name and tag_name must be set.
+    string tag_name = 3;
+    // tag_family qualifies tag_name; required when tag_name is set. Tag
+    // names are only unique within a family, so an unqualified tag_name
+    // would be ambiguous on schemas that repeat a name across families.
+    string tag_family = 4;
   }
-  // agg aggregates data points based on a field
+  // agg aggregates data points based on a field or a tag
   Aggregation agg = 8;
   message Top {
     // number set the how many items should be returned
@@ -187,13 +221,30 @@ message TopNResponse {
 // TopNRequest is the request contract for query.
 message TopNRequest {
   // groups indicate where the data points are stored.
-  repeated string groups = 1 [(validate.rules).repeated.min_items = 1];
+  repeated string groups = 1 [(validate.rules).repeated = {
+    min_items: 1
+    max_items: 64
+    items: {
+      string: {
+        min_len: 1
+        max_len: 255
+        pattern: "^[a-zA-Z0-9_]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$"
+      }
+    }
+  }];
   // name is the identity of a measure.
-  string name = 2 [(validate.rules).string.min_len = 1];
+  string name = 2 [(validate.rules).string = {
+    min_len: 1
+    max_len: 255
+    pattern: "^[a-zA-Z0-9_]([a-zA-Z0-9._-]*[a-zA-Z0-9])?$"
+  }];
   // time_range is a range query with begin/end time of entities in the timeunit of milliseconds.
   model.v1.TimeRange time_range = 3 [(validate.rules).message.required = true];
   // top_n set the how many items should be returned in each list.
-  int32 top_n = 4 [(validate.rules).int32.gt = 0];
+  int32 top_n = 4 [(validate.rules).int32 = {
+    gt: 0
+    lte: 10000
+  }];
   // agg aggregates lists grouped by field names in the time_range
   model.v1.AggregationFunction agg = 5;
   // criteria select counters. Only equals are acceptable.
@@ -204,6 +255,41 @@ message TopNRequest {
   bool trace = 8;
   // stages is used to specify the stage of the data points in the lifecycle
   repeated string stages = 9;
+}
+
+// InternalTopNRequest is the request a liaison sends to the data nodes for a distributed TopN query
+// with an aggregation function. It is internal to a cluster.
+message InternalTopNRequest {
+  // request is the client's request. Its agg is the function the partial aggregates are computed for.
+  TopNRequest request = 1;
+  // partial_limit is how many items a data node returns for each shard, ranked by the aggregate of
+  // the windows that shard holds.
+  int32 partial_limit = 2;
+}
+
+// InternalTopNPartial is the partial aggregate of one item over the windows a shard holds in the time range.
+message InternalTopNPartial {
+  // entity identifies the item.
+  repeated model.v1.Tag entity = 1;
+  // partial is the partial aggregate: the sum and then the count for MEAN, the sum for SUM, the count for COUNT,
+  // the maximum for MAX and the minimum for MIN.
+  repeated model.v1.FieldValue partial = 2;
+}
+
+// InternalTopNShard is the answer of one shard of a data node.
+message InternalTopNShard {
+  // shard_id is the shard the partial aggregates were computed from.
+  uint32 shard_id = 1;
+  // partials are the shard's best items, ranked by their aggregate over the shard's windows.
+  repeated InternalTopNPartial partials = 2;
+}
+
+// InternalTopNResponse is a data node's answer to an InternalTopNRequest.
+message InternalTopNResponse {
+  // shards contains one answer per shard the data node holds.
+  repeated InternalTopNShard shards = 1;
+  // trace contains the trace information of the query when trace is enabled
+  common.v1.Trace trace = 2;
 }
 
 // TagFamilySpec defines the specification of a tag family.
@@ -227,7 +313,10 @@ message DataPointValue {
   // timestamp is in the timeunit of milliseconds.
   google.protobuf.Timestamp timestamp = 1 [(validate.rules).timestamp.required = true];
   // the order of tag_families' items match DataPointSpec
-  repeated model.v1.TagFamilyForWrite tag_families = 2 [(validate.rules).repeated.min_items = 1];
+  repeated model.v1.TagFamilyForWrite tag_families = 2 [(validate.rules).repeated = {
+    min_items: 1
+    max_items: 32
+  }];
   // the order of fields match DataPointSpec
   repeated model.v1.FieldValue fields = 3;
   // the version of the data point
@@ -256,4 +345,10 @@ message WriteResponse {
   string status = 2;
   // the metadata from request when request fails
   common.v1.Metadata metadata = 3;
+  // status_code is the typed form of status. New clients should read it.
+  model.v1.Status status_code = 4;
+  // retry_after_ms, when non-zero, asks the client to pause sending for that
+  // long. It rides on an acknowledgement and does not change that
+  // acknowledgement's status.
+  uint32 retry_after_ms = 5;
 }

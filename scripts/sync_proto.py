@@ -44,6 +44,7 @@ class Colors:
 
 # Configuration: Module mapping
 MODULES = {
+    'cluster': {'files': ['rpc.proto']},
     'common': {'files': 'all'},
     'database': {'files': ['database.proto', 'schema.proto', 'rpc.proto']},
     'measure': {'files': 'all'},
