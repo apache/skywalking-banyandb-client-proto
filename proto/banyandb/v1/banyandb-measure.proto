@@ -185,6 +185,11 @@ message QueryRequest {
   map<string, int64> group_mod_revisions = 50;
 }
 
+// DataPointChunk is a part of a streamed measure result. It holds at least one row.
+message DataPointChunk {
+  repeated DataPoint data_points = 1;
+}
+
 
 
 service MeasureService {
