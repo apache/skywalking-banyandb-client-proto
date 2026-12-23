@@ -101,6 +101,11 @@ message QueryRequest {
   map<string, int64> group_mod_revisions = 50;
 }
 
+// ElementChunk is a part of a streamed stream result. It holds at least one row.
+message ElementChunk {
+  repeated Element elements = 1;
+}
+
 
 
 service StreamService {
